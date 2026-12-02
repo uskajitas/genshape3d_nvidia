@@ -110,7 +110,7 @@ const AVATARS = [
 const SET = process.argv.includes('--set') ? process.argv[process.argv.indexOf('--set') + 1] : 'landing';
 const SETS = {
   landing: { source: 'ws-landingpage', frame: LANDING_FRAME, subjects: LANDING, tag: 'landing', drawn: 'landing_pictures', model: 'trellis2' },
-  uagent: { source: 'ws-uagent', frame: AVATAR_FRAME, subjects: AVATARS, tag: 'avatar', drawn: 'uagent_avatars', model: 'hunyuan3d-2-1' },
+  uagent: { source: 'ws-uagent', frame: AVATAR_FRAME, subjects: AVATARS, tag: 'avatar', drawn: 'uagent_avatars', model: 'hunyuan3d-2-1', calm: -0.8 },
 };
 if (!SETS[SET]) throw new Error('unknown set ' + SET);
 const { source: SOURCE, frame: FRAME, subjects: SUBJECTS, tag: TAG, model: MODEL } = SETS[SET];
@@ -142,6 +142,19 @@ async function watch(db) {
     await sleep(60_000);
   }
   console.log('stopped watching after 7 hours');
+}
+
+/** Qwen-Image smiles whatever the words say. face-pose (LivePortrait, :8420) bends the mouth to rest:
+ *  pose X with calm -0.8 is level and closed on every avatar tried; -1.0 starts to frown. */
+async function neutral(png, calm) {
+  const r = await fetch((process.env.FACE_POSE_URL || 'http://127.0.0.1:8420') + '/poses', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ image: 'data:image/png;base64,' + png.toString('base64'), poses: ['X'], calm, app: 'ugen3d' }),
+    signal: AbortSignal.timeout(15 * 60_000),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.images?.X) throw new Error(`face-pose: ${r.status} ${JSON.stringify(j).slice(0, 200)}`);
+  return Buffer.from(j.images.X.split(',')[1], 'base64');
 }
 
 /** The card is queued by ugpu: "busy" means this picture waits its turn. Asking again keeps the place. */
@@ -202,7 +215,10 @@ async function main() {
   for (const [name, prompt] of SUBJECTS) {
     if (have.has(name)) { console.log(`skip ${name}: already in the workspace`); continue; }
     const file = drawnFile(name);
-    if (!fs.existsSync(file)) fs.writeFileSync(file, await picture(prompt));
+    if (!fs.existsSync(file)) {
+      const png = await picture(prompt);
+      fs.writeFileSync(file, SETS[SET].calm != null ? await neutral(png, SETS[SET].calm) : png);
+    }
     drawn.push([name, prompt, fs.readFileSync(file)]);
     console.log(`picture ${name}`);
   }
