@@ -3,6 +3,7 @@
 // each in the workspace "landingpage", the same settings as the ones already there (Trellis 2, 2K
 // texture, 200,000 faces). ugpu queues everything; the worker takes the 3D jobs one at a time.
 //   node landing_generations.js            queues every subject below that is not in the workspace yet
+//   node landing_generations.js --set uagent  the same for the uagent avatars (workspace "uagent")
 //   node landing_generations.js --pictures gives the workspace a picture row for every job of this script that lacks one
 const path = require('path');
 const crypto = require('crypto');
@@ -15,15 +16,14 @@ const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
 const IMAGE_GEN = process.env.IMAGE_GEN_URL || 'http://127.0.0.1:8430';
 const PUBLIC = (process.env.R2_ASSETS_URL || 'https://assets.genshape3d.com').replace(/\/$/, '');
 const EMAIL = 'usquiano@gmail.com';
-const SOURCE = 'ws-landingpage';
 // The same wording the app puts after a prompt, so the pictures match the ones made there.
-const FRAME = 'one single isolated object, whole object visible with space around it, centered, three quarter front view, plain solid black background, soft studio lighting, highly detailed stylized 3D game asset, rich saturated colors, clean silhouette';
+const LANDING_FRAME = 'one single isolated object, whole object visible with space around it, centered, three quarter front view, plain solid black background, soft studio lighting, highly detailed stylized 3D game asset, rich saturated colors, clean silhouette';
 
 /** The workspace shows a picture only if it has a row of its own: a 3D job alone does not appear there. */
 const ASSET = `INSERT INTO genshape3d_text2image_assets (id, user_email, name, prompt, final_prompt, params, provider, image_key, "viewLabel", "readyFor3D", tags, source, created_at)
-  VALUES ($1, $2, $3, $4, $4, '{"h":1024,"w":1024,"refCount":0}', 'local-qwen-image', $5, 'front', true, '{landing}', $6, $7)`;
+  VALUES ($1, $2, $3, $4, $4, '{"h":1024,"w":1024,"refCount":0}', 'local-qwen-image', $5, 'front', true, $8, $6, $7)`;
 
-const SUBJECTS = [
+const LANDING = [
   ['Hot air balloon', 'a chunky toy hot air balloon with red and yellow stripes, a thick wicker basket and four thick ropes, resting on a small round base'],
   ['Arcade cabinet', 'a retro arcade cabinet in deep blue with a glowing screen, a red joystick, two big round buttons and yellow side stripes'],
   ['Robot dog', 'a friendly chunky robot dog in white and orange with round blue eyes, a short antenna tail and thick legs, standing'],
@@ -94,10 +94,30 @@ const SUBJECTS = [
   ['Wooden galleon', 'a chunky wooden pirate galleon with three masts, cream sails, a carved stern and rows of small cannons, on a small water base'],
 ];
 
+// Avatars for uagent: busts that face the camera with a closed, neutral mouth, so ugen3d can rig the
+// face and the agent can talk with it.
+const AVATAR_FRAME = '3D character bust, head and shoulders, the head large in the frame, centered, facing the camera straight on, front view, symmetrical face, natural human proportions, normal-sized eyes looking at the camera, neutral relaxed expression, mouth closed, smooth stylised Pixar-like skin, plain solid black background, soft even studio lighting, no hands, no props, no text';
+const AVATARS = [
+  ['Avatar Mia', 'a friendly young woman in her late 20s with warm brown skin, dark curly shoulder-length hair and a mustard knit cardigan over a white top'],
+  ['Avatar Leo', 'a calm man in his 30s with light olive skin, short black hair, a short trimmed beard and a navy jacket over a plain white t-shirt'],
+  ['Avatar Hana', 'a composed East Asian woman in her 40s with straight black chin-length hair, thin round glasses and a charcoal grey blazer'],
+  ['Avatar Tomas', 'a kind older man in his 60s with fair skin, short white hair, a neat white moustache and an olive green crew-neck sweater'],
+  ['Avatar Ravi', 'a cheerful South Asian man in his late 20s with wavy black hair, light stubble and a forest green hoodie'],
+];
+
+// --set uagent makes the avatars in the workspace "uagent"; without it, the landing page set.
+const SET = process.argv.includes('--set') ? process.argv[process.argv.indexOf('--set') + 1] : 'landing';
+const SETS = {
+  landing: { source: 'ws-landingpage', frame: LANDING_FRAME, subjects: LANDING, tag: 'landing', drawn: 'landing_pictures' },
+  uagent: { source: 'ws-uagent', frame: AVATAR_FRAME, subjects: AVATARS, tag: 'avatar', drawn: 'uagent_avatars' },
+};
+if (!SETS[SET]) throw new Error('unknown set ' + SET);
+const { source: SOURCE, frame: FRAME, subjects: SUBJECTS, tag: TAG } = SETS[SET];
+
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
 
 // Each picture is kept on disk as soon as it is drawn, so a run that dies starts again where it stopped.
-const DRAWN = 'D:/projects_support/landing_pictures';
+const DRAWN = 'D:/projects_support/' + SETS[SET].drawn;
 const drawnFile = (name) => path.join(DRAWN, name.replace(/[^\w-]+/g, '_') + '.png');
 const RETRIES = 2;
 
@@ -146,6 +166,12 @@ async function picture(prompt) {
 }
 
 async function main() {
+  // --in 30 waits thirty minutes before it starts (a batch set up to run later).
+  if (process.argv.includes('--in')) {
+    const min = Number(process.argv[process.argv.indexOf('--in') + 1]) || 0;
+    console.log('starting at ' + new Date(Date.now() + min * 60_000).toLocaleTimeString());
+    await sleep(min * 60_000);
+  }
   const db = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 8000 });
   await db.connect();
   if (process.argv.includes('--pictures')) {
@@ -156,7 +182,7 @@ async function main() {
          AND NOT EXISTS (SELECT 1 FROM genshape3d_text2image_assets a WHERE a.image_key = replace(j."imageUrl", $3, ''))`,
       [SOURCE, names, PUBLIC + '/'],
     );
-    for (const j of rows) await db.query(ASSET, [crypto.randomUUID(), EMAIL, j.name, j.prompt, j.imageUrl.replace(PUBLIC + '/', ''), SOURCE, new Date(j.createdAt)]);
+    for (const j of rows) await db.query(ASSET, [crypto.randomUUID(), EMAIL, j.name, j.prompt, j.imageUrl.replace(PUBLIC + '/', ''), SOURCE, new Date(j.createdAt), `{${TAG}}`]);
     console.log(`${rows.length} pictures added to the workspace.`);
     await db.end();
     return;
@@ -191,11 +217,11 @@ async function main() {
        VALUES ($1,$2,$3,$4,'Realistic','pending','Medium (50k-200k)','2K','GLB','Standard',true,512,200000,20,7,$5,'trellis2','win-3090','{}',$6,$7,NOW())`,
       [crypto.randomUUID(), EMAIL, `${PUBLIC}/${key}`, prompt, name, SOURCE, new Date().toISOString()],
     );
-    await db.query(ASSET, [crypto.randomUUID(), EMAIL, name, `${prompt}, ${FRAME}`, key, SOURCE, new Date()]);
+    await db.query(ASSET, [crypto.randomUUID(), EMAIL, name, `${prompt}, ${FRAME}`, key, SOURCE, new Date(), `{${TAG}}`]);
     queued++;
     console.log(`queued ${name}`);
   }
-  console.log(`${queued} landing page generations queued.`);
+  console.log(`${queued} ${SET} generations queued.`);
   await watch(db);
   await db.end();
 }
