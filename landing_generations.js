@@ -96,23 +96,24 @@ const LANDING = [
 
 // Avatars for uagent: busts that face the camera with a closed, neutral mouth, so ugen3d can rig the
 // face and the agent can talk with it.
-const AVATAR_FRAME = '3D character bust, head and shoulders, the head large in the frame, centered, facing the camera straight on, front view, symmetrical face, natural human proportions, normal-sized eyes looking at the camera, neutral relaxed expression, mouth closed, smooth stylised Pixar-like skin, plain solid black background, soft even studio lighting, no hands, no props, no text';
+// Face Rig needs a neutral face: any smile or open mouth is baked into the model and cannot be rigged.
+const AVATAR_FRAME = 'completely neutral expressionless face, blank resting face, not smiling, mouth corners straight and level, lips gently pressed together, mouth closed, no teeth, relaxed eyebrows, 3D character bust, head and shoulders, the head large in the frame, centered, facing the camera straight on, front view, symmetrical face, natural human proportions, normal-sized eyes looking straight at the camera, smooth stylised Pixar-like skin, plain solid black background, soft even studio lighting, no hands, no props, no text';
 const AVATARS = [
-  ['Avatar Mia', 'a friendly young woman in her late 20s with warm brown skin, dark curly shoulder-length hair and a mustard knit cardigan over a white top'],
-  ['Avatar Leo', 'a calm man in his 30s with light olive skin, short black hair, a short trimmed beard and a navy jacket over a plain white t-shirt'],
-  ['Avatar Hana', 'a composed East Asian woman in her 40s with straight black chin-length hair, thin round glasses and a charcoal grey blazer'],
-  ['Avatar Tomas', 'a kind older man in his 60s with fair skin, short white hair, a neat white moustache and an olive green crew-neck sweater'],
-  ['Avatar Ravi', 'a cheerful South Asian man in his late 20s with wavy black hair, light stubble and a forest green hoodie'],
+  ['Avatar Mia', 'a neutral-faced young woman in her late 20s with warm brown skin, dark curly shoulder-length hair and a mustard knit cardigan over a white top'],
+  ['Avatar Leo', 'a neutral-faced man in his 30s with light olive skin, short black hair, a short trimmed beard and a navy jacket over a plain white t-shirt'],
+  ['Avatar Hana', 'a neutral-faced East Asian woman in her 40s with straight black chin-length hair, thin round glasses and a charcoal grey blazer'],
+  ['Avatar Tomas', 'a neutral-faced older man in his 60s with fair skin, short white hair, a neat white moustache and an olive green crew-neck sweater'],
+  ['Avatar Ravi', 'a neutral-faced South Asian man in his late 20s with wavy black hair, light stubble and a forest green hoodie'],
 ];
 
 // --set uagent makes the avatars in the workspace "uagent"; without it, the landing page set.
 const SET = process.argv.includes('--set') ? process.argv[process.argv.indexOf('--set') + 1] : 'landing';
 const SETS = {
-  landing: { source: 'ws-landingpage', frame: LANDING_FRAME, subjects: LANDING, tag: 'landing', drawn: 'landing_pictures' },
-  uagent: { source: 'ws-uagent', frame: AVATAR_FRAME, subjects: AVATARS, tag: 'avatar', drawn: 'uagent_avatars' },
+  landing: { source: 'ws-landingpage', frame: LANDING_FRAME, subjects: LANDING, tag: 'landing', drawn: 'landing_pictures', model: 'trellis2' },
+  uagent: { source: 'ws-uagent', frame: AVATAR_FRAME, subjects: AVATARS, tag: 'avatar', drawn: 'uagent_avatars', model: 'hunyuan3d-2-1' },
 };
 if (!SETS[SET]) throw new Error('unknown set ' + SET);
-const { source: SOURCE, frame: FRAME, subjects: SUBJECTS, tag: TAG } = SETS[SET];
+const { source: SOURCE, frame: FRAME, subjects: SUBJECTS, tag: TAG, model: MODEL } = SETS[SET];
 
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
 
@@ -205,6 +206,8 @@ async function main() {
     drawn.push([name, prompt, fs.readFileSync(file)]);
     console.log(`picture ${name}`);
   }
+  // --draw stops after the pictures, so each face can be checked before a 3D job is spent on it.
+  if (process.argv.includes('--draw')) { console.log('pictures drawn in ' + DRAWN); await db.end(); return; }
   let queued = 0;
   for (const [name, prompt, png] of drawn) {
     const isJpeg = png[0] === 0xff && png[1] === 0xd8;
@@ -214,8 +217,8 @@ async function main() {
       `INSERT INTO genshape3d_jobs (id, "userEmail", "imageUrl", prompt, style, status, "polygonBudget", "textureRes", "exportFormat",
          "detailLevel", "doTexture", "octreeResolution", "targetFaceCount", "inferenceSteps", "guidanceScale", name, model,
          "preferredWorkerId", tags, source, "createdAt", "updatedAt")
-       VALUES ($1,$2,$3,$4,'Realistic','pending','Medium (50k-200k)','2K','GLB','Standard',true,512,200000,20,7,$5,'trellis2','win-3090','{}',$6,$7,NOW())`,
-      [crypto.randomUUID(), EMAIL, `${PUBLIC}/${key}`, prompt, name, SOURCE, new Date().toISOString()],
+       VALUES ($1,$2,$3,$4,'Realistic','pending','Medium (50k-200k)','2K','GLB','Standard',true,512,200000,20,7,$5,$8,'win-3090','{}',$6,$7,NOW())`,
+      [crypto.randomUUID(), EMAIL, `${PUBLIC}/${key}`, prompt, name, SOURCE, new Date().toISOString(), MODEL],
     );
     await db.query(ASSET, [crypto.randomUUID(), EMAIL, name, `${prompt}, ${FRAME}`, key, SOURCE, new Date(), `{${TAG}}`]);
     queued++;
