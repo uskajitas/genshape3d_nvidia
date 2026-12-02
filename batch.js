@@ -9,7 +9,7 @@
 //
 // prompts.txt: one picture prompt per line; blank lines and lines starting with # are skipped.
 // Pictures made from prompts come from the image generator on this machine (port 8430). Every picture
-// is kept in G:\projects_support\batches\<name>\ with a manifest.json that says how it was made
+// is kept in D:\projects_support\batches\<name>\ with a manifest.json that says how it was made
 // (prompt, generator, size, seed, time). The worker then takes the jobs one at a time, as it does
 // for jobs made in the app; they carry the tag batch:<name>.
 const fs = require('fs');
@@ -25,7 +25,7 @@ const has = (n) => args.includes('--' + n);
 
 const IMAGE_GEN = process.env.IMAGE_GEN_URL || 'http://127.0.0.1:8430';
 const PUBLIC = (process.env.R2_ASSETS_URL || 'https://assets.genshape3d.com').replace(/\/$/, '');
-const OUT = process.env.BATCH_DIR || 'G:\\projects_support\\batches';
+const OUT = process.env.BATCH_DIR || 'D:\\projects_support\\batches';
 const EMAIL = process.env.BATCH_EMAIL || 'uskajitas@gmail.com';
 
 const db = () => new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 8000 });

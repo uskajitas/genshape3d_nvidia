@@ -97,7 +97,7 @@ const SUBJECTS = [
 const sleep = (ms) => new Promise((go) => setTimeout(go, ms));
 
 // Each picture is kept on disk as soon as it is drawn, so a run that dies starts again where it stopped.
-const DRAWN = 'G:/projects_support/landing_pictures';
+const DRAWN = 'D:/projects_support/landing_pictures';
 const drawnFile = (name) => path.join(DRAWN, name.replace(/[^\w-]+/g, '_') + '.png');
 const RETRIES = 2;
 
