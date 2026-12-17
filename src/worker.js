@@ -12,6 +12,7 @@ const isHeavyJob = (j) => {
   return ((m === 'hunyuan3d' || m === 'hunyuan3d-2-1') && j.doTexture) || m === 'hi3dgen' || m === 'trellis2';
 };
 const { Pool } = require('pg');
+const { openDbPath } = require('./dbPath');
 const { S3Client, PutObjectCommand, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { spawn, execFile } = require('child_process');
 const os = require('os');
@@ -44,6 +45,8 @@ class Worker extends EventEmitter {
     this._makePool = () => {
       const pool = new Pool({
         connectionString: config.databaseUrl,
+        // DB_PATH=1: through the genshape3d server, for a machine that cannot reach Postgres itself
+        ...(process.env.DB_PATH === '1' ? { stream: openDbPath } : {}),
         ssl: useSsl ? { rejectUnauthorized: false } : false,
         keepAlive: true,
         max: 3,
